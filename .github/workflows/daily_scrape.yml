@@ -1,6 +1,8 @@
 name: Update tyre shops database
 
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "0 6 * * *" # 09:00 Moscow time (UTC+3)
   workflow_dispatch:
