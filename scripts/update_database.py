@@ -144,18 +144,40 @@ def load_state() -> dict:
         return {}
 
 
+def write_state(state: dict) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    temp_state = STATE_PATH.with_suffix(".json.tmp")
+    temp_state.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temp_state.replace(STATE_PATH)
+
+
+def fetch_tile_with_retry(query: str, label: str) -> dict:
+    """Retry one tile a few times with growing pauses before giving up on it."""
+    delays = [30, 60, 120]
+    for attempt in range(len(delays) + 1):
+        try:
+            return fetch_overpass(query)
+        except RuntimeError as exc:
+            if attempt == len(delays):
+                raise
+            print(f"{label} failed (attempt {attempt + 1}): {exc}. Retrying in {delays[attempt]}s", flush=True)
+            time.sleep(delays[attempt])
+    raise RuntimeError("unreachable")
+
+
 def main() -> int:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     state = load_state()
+    initial_done = bool(state.get("initial_import_completed"))
     previous = state.get("last_successful_sync")
-    is_initial = not previous or not CSV_PATH.exists()
+    is_initial = not initial_done or not CSV_PATH.exists()
     since = None
     if not is_initial:
         previous_dt = datetime.fromisoformat(previous.replace("Z", "+00:00"))
         since = previous_dt - timedelta(hours=48)
 
-    # Keep partial results after every tile. A failed first import can resume
-    # safely on the next run because records are deduplicated by OSM type + ID.
+    # Records are deduplicated by OSM type + ID, and completed tiles are stored
+    # in state.json, so a failed import resumes from the first unfinished tile.
     records = load_existing()
     total_received = 0
     added_or_updated = 0
@@ -172,10 +194,20 @@ def main() -> int:
                 tiles.append((lat, lon, north, east))
                 lon = east
             lat = north
-        print(f"Starting tiled full import: {len(tiles)} geographic tiles", flush=True)
+
+        done = set(state.get("completed_tiles", []))
+        print(f"Tiled full import: {len(tiles)} tiles, {len(done)} already done", flush=True)
 
         for index, bbox in enumerate(tiles, start=1):
-            payload = fetch_overpass(build_query(None, bbox))
+            if index in done:
+                continue
+            try:
+                payload = fetch_tile_with_retry(build_query(None, bbox), f"Tile {index}/{len(tiles)}")
+            except RuntimeError as exc:
+                write_state({**state, "completed_tiles": sorted(done), "initial_import_completed": False})
+                print(f"Stopped at tile {index}/{len(tiles)}; progress saved, next run resumes here. {exc}", flush=True)
+                return 1
+
             elements = payload.get("elements", [])
             total_received += len(elements)
             for element in elements:
@@ -186,18 +218,21 @@ def main() -> int:
                 records[key] = row
                 added_or_updated += 1
             save_csv(records)
+            done.add(index)
             timestamp = payload.get("osm3s", {}).get("timestamp_osm_base")
             if timestamp:
                 osm_timestamps.append(timestamp)
+            state = {**state, "completed_tiles": sorted(done), "initial_import_completed": False}
+            write_state(state)
             print(
                 f"Tile {index}/{len(tiles)} complete: {len(elements)} elements; "
                 f"{len(records)} unique records saved",
                 flush=True,
             )
-            time.sleep(1)
+            time.sleep(3)
     else:
         print(f"Starting incremental sync from {iso(since)}", flush=True)
-        payload = fetch_overpass(build_query(since))
+        payload = fetch_tile_with_retry(build_query(since), "Incremental sync")
         elements = payload.get("elements", [])
         total_received = len(elements)
         for element in elements:
@@ -215,6 +250,7 @@ def main() -> int:
         "last_successful_sync": iso(completed),
         "last_query_since": iso(since) if since else None,
         "initial_import_completed": True,
+        "completed_tiles": [],
         "total_records": len(records),
         "last_run_received": total_received,
         "last_run_added_or_updated": added_or_updated,
@@ -222,9 +258,7 @@ def main() -> int:
         "overpass_timestamp_osm_base": max(osm_timestamps) if osm_timestamps else None,
         "import_method": "10x10 degree tiles" if is_initial else "48-hour incremental sync",
     }
-    temp_state = STATE_PATH.with_suffix(".json.tmp")
-    temp_state.write_text(json.dumps(new_state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temp_state.replace(STATE_PATH)
+    write_state(new_state)
 
     print(f"Sync complete. Received {total_received} elements; database contains {len(records)} unique records.")
     return 0
