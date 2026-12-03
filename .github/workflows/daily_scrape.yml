@@ -30,12 +30,15 @@ jobs:
       - name: Update OSM database
         run: python scripts/update_database.py
 
+      - name: Build SQLite database
+        run: python scripts/csv_to_sqlite.py
+
       - name: Commit updated database
         run: |
           if [[ -n "$(git status --porcelain data/)" ]]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/tyre_shops.csv data/state.json
+            git add data/tyre_shops.csv data/tyre_shops.sqlite data/state.json
             git commit -m "Update tyre shops database"
             git push
           else

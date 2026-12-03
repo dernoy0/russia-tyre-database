@@ -5,7 +5,9 @@ An automatically updated directory of tyre shops and tyre-repair services in Rus
 ## Files
 
 - `data/tyre_shops.csv` — current database, UTF-8 with BOM for spreadsheet compatibility.
+- `data/tyre_shops.sqlite` — the same records as SQLite with indexes on city, region and phone, built by `scripts/csv_to_sqlite.py`.
 - `data/state.json` — timestamp and statistics from the last successful sync.
+- `scripts/csv_to_sqlite.py` — converts the CSV into the SQLite database.
 - `scripts/update_database.py` — importer and incremental synchronizer.
 - `.github/workflows/daily_scrape.yml` — daily GitHub Actions workflow.
 
