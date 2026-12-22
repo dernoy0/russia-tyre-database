@@ -1,12 +1,12 @@
 {
-  "last_successful_sync": "2026-12-21T14:46:18Z",
-  "last_query_since": "2026-12-18T11:54:21Z",
+  "last_successful_sync": "2026-12-22T13:49:43Z",
+  "last_query_since": "2026-12-19T14:46:18Z",
   "initial_import_completed": true,
   "completed_tiles": [],
   "total_records": 10676,
-  "last_run_received": 5,
-  "last_run_added_or_updated": 5,
+  "last_run_received": 3,
+  "last_run_added_or_updated": 3,
   "source": "OpenStreetMap via Overpass API",
-  "overpass_timestamp_osm_base": "2026-12-21T14:44:26Z",
+  "overpass_timestamp_osm_base": "2026-12-22T13:47:21Z",
   "import_method": "48-hour incremental sync"
 }
